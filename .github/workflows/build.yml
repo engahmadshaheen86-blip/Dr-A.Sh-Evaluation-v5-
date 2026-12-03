@@ -27,18 +27,14 @@ jobs:
           ZIP_FILE=$(ls *.zip | head -n 1)
           unzip -o "$ZIP_FILE"
 
-          # Backup custom app icons
           mkdir -p /tmp/app_icons
           cp -r android/app/src/main/res/mipmap-* /tmp/app_icons/
 
-          # Let Flutter generate a 100% compatible Android folder
           rm -rf android
-          flutter create --platforms=android --org com.drash .
+          flutter create --platforms=android --org com.drash --project-name dr_ash_evaluation .
 
-          # Restore custom app icons
           cp -rf /tmp/app_icons/mipmap-* android/app/src/main/res/
 
-          # Fix export_service.dart
           cat << 'EOF' > lib/services/export_service.dart
           import 'dart:convert';
           import 'dart:io';
@@ -130,7 +126,6 @@ jobs:
           }
           EOF
 
-          # Fix DropdownButtonFormField & AndroidManifest & compileSdk
           python3 - << 'PYEOF'
           from pathlib import Path
           import re
