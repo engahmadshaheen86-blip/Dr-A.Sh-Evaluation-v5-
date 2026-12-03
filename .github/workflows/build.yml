@@ -10,7 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - id: setup-java
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -20,13 +21,24 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
 
-      - name: Unpack ZIP, fix Dart errors and Android resources
+      - name: Unpack ZIP and generate official Android project
         shell: bash
         run: |
           ZIP_FILE=$(ls *.zip | head -n 1)
-          echo "Unpacking $ZIP_FILE..."
           unzip -o "$ZIP_FILE"
 
+          # Backup custom app icons
+          mkdir -p /tmp/app_icons
+          cp -r android/app/src/main/res/mipmap-* /tmp/app_icons/
+
+          # Let Flutter generate a 100% compatible Android folder
+          rm -rf android
+          flutter create --platforms=android --org com.drash .
+
+          # Restore custom app icons
+          cp -rf /tmp/app_icons/mipmap-* android/app/src/main/res/
+
+          # Fix export_service.dart
           cat << 'EOF' > lib/services/export_service.dart
           import 'dart:convert';
           import 'dart:io';
@@ -118,8 +130,11 @@ jobs:
           }
           EOF
 
+          # Fix DropdownButtonFormField & AndroidManifest & compileSdk
           python3 - << 'PYEOF'
           from pathlib import Path
+          import re
+
           p = Path("lib/screens/evaluation_screen.dart")
           txt = p.read_text(encoding="utf-8")
           txt = txt.replace("initialValue: allOpts.contains(curStr)", "value: allOpts.contains(curStr)")
@@ -127,94 +142,25 @@ jobs:
           txt = txt.replace("initialValue: v.decision.isEmpty", "value: v.decision.isEmpty")
           p.write_text(txt, encoding="utf-8")
 
+          m = Path("android/app/src/main/AndroidManifest.xml")
+          mtxt = m.read_text(encoding="utf-8")
+          mtxt = re.sub(r'android:label="[^"]*"', 'android:label="Dr A.sh EVALUATION"', mtxt)
+          perms = (
+              '    <uses-permission android:name="android.permission.CAMERA"/>\n'
+              '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n'
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n'
+          )
+          mtxt = mtxt.replace("<application", perms + "    <application", 1)
+          m.write_text(mtxt, encoding="utf-8")
+
           g = Path("android/app/build.gradle")
-          g.write_text(g.read_text(encoding="utf-8").replace("compileSdk = 34", "compileSdk = 35"), encoding="utf-8")
+          gtxt = g.read_text(encoding="utf-8")
+          gtxt = gtxt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+          g.write_text(gtxt, encoding="utf-8")
           PYEOF
 
-          mkdir -p android/app/src/main/res/values
-          cat << 'EOF' > android/app/src/main/res/values/styles.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
-                  <item name="android:windowBackground">@android:color/white</item>
-              </style>
-              <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-                  <item name="android:windowBackground">@android:color/white</item>
-              </style>
-          </resources>
-          EOF
-
-          mkdir -p android/gradle/wrapper
-          cat << 'EOF' > android/gradle/wrapper/gradle-wrapper.properties
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.4-all.zip
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
-
-          cat << 'EOF' > android/settings.gradle
-          pluginManagement {
-              def flutterSdkPath = {
-                  def properties = new Properties()
-                  file("local.properties").withInputStream { properties.load(it) }
-                  def flutterSdkPath = properties.getProperty("flutter.sdk")
-                  assert flutterSdkPath != null, "flutter.sdk not set in local.properties"
-                  return flutterSdkPath
-              }()
-              includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          plugins {
-              id "dev.flutter.flutter-plugin-loader" version "1.0.0"
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          include ":app"
-          EOF
-
-          cat << 'EOF' > android/build.gradle
-          buildscript {
-              ext.kotlin_version = '1.9.24'
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-              dependencies {
-                  classpath 'com.android.tools.build:gradle:8.3.2'
-                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
-              }
-          }
-          allprojects {
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.buildDir = '../build'
-          subprojects {
-              project.buildDir = "${rootProject.buildDir}/${project.name}"
-              project.evaluationDependsOn(':app')
-          }
-          tasks.register("clean", Delete) {
-              delete rootProject.buildDir
-          }
-          EOF
-
       - name: Build APK
-        env:
-          JAVA_HOME: ${{ steps.setup-java.outputs.path }}
         run: |
-          flutter config --jdk-dir "${{ steps.setup-java.outputs.path }}"
           flutter pub get
           flutter build apk --debug
 
