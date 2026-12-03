@@ -122,8 +122,13 @@ jobs:
           from pathlib import Path
           p = Path("lib/screens/evaluation_screen.dart")
           txt = p.read_text(encoding="utf-8")
-          txt = txt.replace("initialValue:", "value:")
+          txt = txt.replace("initialValue: allOpts.contains(curStr)", "value: allOpts.contains(curStr)")
+          txt = txt.replace("initialValue: v.isCheck", "value: v.isCheck")
+          txt = txt.replace("initialValue: v.decision.isEmpty", "value: v.decision.isEmpty")
           p.write_text(txt, encoding="utf-8")
+
+          g = Path("android/app/build.gradle")
+          g.write_text(g.read_text(encoding="utf-8").replace("compileSdk = 34", "compileSdk = 35"), encoding="utf-8")
           PYEOF
 
           mkdir -p android/gradle/wrapper
