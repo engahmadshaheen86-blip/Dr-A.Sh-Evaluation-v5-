@@ -20,7 +20,7 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
 
-      - name: Unpack ZIP, fix Dart errors and Gradle compatibility
+      - name: Unpack ZIP, fix Dart errors and Android resources
         shell: bash
         run: |
           ZIP_FILE=$(ls *.zip | head -n 1)
@@ -130,6 +130,19 @@ jobs:
           g = Path("android/app/build.gradle")
           g.write_text(g.read_text(encoding="utf-8").replace("compileSdk = 34", "compileSdk = 35"), encoding="utf-8")
           PYEOF
+
+          mkdir -p android/app/src/main/res/values
+          cat << 'EOF' > android/app/src/main/res/values/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+                  <item name="android:windowBackground">@android:color/white</item>
+              </style>
+              <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+                  <item name="android:windowBackground">@android:color/white</item>
+              </style>
+          </resources>
+          EOF
 
           mkdir -p android/gradle/wrapper
           cat << 'EOF' > android/gradle/wrapper/gradle-wrapper.properties
